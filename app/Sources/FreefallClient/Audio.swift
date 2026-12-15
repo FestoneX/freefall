@@ -89,6 +89,17 @@ public enum AudioLevel {
 
 /// Microphone -> 24 kHz mono PCM16 chunks. Starting it opens the mic (and may
 /// prompt for permission); nothing starts it until the user holds the talk key.
+public enum MicError: Error, CustomStringConvertible {
+    case noInput
+    case format(String)
+    public var description: String {
+        switch self {
+        case .noInput: return "no microphone input is available"
+        case .format(let f): return "the microphone format (\(f)) cannot be converted"
+        }
+    }
+}
+
 public final class MicStreamer {
     let engine = AVAudioEngine()
     var converter: PCMConverter?
@@ -105,7 +116,11 @@ public final class MicStreamer {
         guard !running else { return }
         let input = engine.inputNode
         let fmt = input.outputFormat(forBus: 0)
-        converter = PCMConverter(from: fmt)
+        // No usable input (none selected, or a device that is still switching):
+        // installTap would raise an Objective-C exception and end the app.
+        guard fmt.sampleRate > 0, fmt.channelCount > 0 else { throw MicError.noInput }
+        guard let c = PCMConverter(from: fmt) else { throw MicError.format("\(Int(fmt.sampleRate)) Hz, \(fmt.channelCount) ch") }
+        converter = c
         input.installTap(onBus: 0, bufferSize: 1024, format: fmt) { [weak self] buf, _ in self?.handle(buf) }
         try engine.start()
         running = true

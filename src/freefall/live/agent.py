@@ -23,6 +23,7 @@ from typing import Any
 
 from PIL import Image, ImageChops
 
+from ..redact import redact
 from ..commands import POINTER, Command, Rejected, parse_line
 from ..decide.base import Question
 from ..types import Frame, ToolSpec
@@ -210,6 +211,13 @@ class LiveAgent:
             self.metrics.audio_s += len(pcm) / 2 / 24000
             if voiced(pcm):
                 self.last_voice_t = self.s.clock.now()
+                self._voiced_chunks = getattr(self, "_voiced_chunks", 0) + 1
+            # One health line every 5 s of mic audio: counts only, never speech text.
+            if int(self.metrics.audio_s / 5) > getattr(self, "_health_n", 0):
+                self._health_n = int(self.metrics.audio_s / 5)
+                c = getattr(self, "_counts", {})
+                print(f"live health: mic {self.metrics.audio_s:.0f}s, voiced chunks {getattr(self, '_voiced_chunks', 0)}, "
+                      f"events {dict(c)}, errors {[redact(e) for e in self.metrics.errors[-2:]]}", flush=True)
             await self.backend.send_audio(pcm, 24000)
 
     def frame_gap(self) -> float:
@@ -279,6 +287,9 @@ class LiveAgent:
 
     async def _on_event(self, ev: LiveEvent) -> None:
         s = self.s
+        if not hasattr(self, "_counts"):
+            self._counts = {}
+        self._counts[ev.kind] = self._counts.get(ev.kind, 0) + 1
         if ev.kind == "tool_call":
             t = asyncio.create_task(self._tool(ev))
             self.tasks.add(t)

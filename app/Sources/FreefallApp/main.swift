@@ -121,6 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     }
 
     @objc func togglePopover() {
+        AppLog.write("menu bar icon clicked (popover shown: \(popover.isShown))")
         guard let b = statusItem?.button else { return }
         if popover.isShown { popover.performClose(nil) } else { popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY) }
     }

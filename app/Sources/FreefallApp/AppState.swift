@@ -98,13 +98,15 @@ final class AppState: ObservableObject {
         session?.setSpeech(speechSettings, key: { KeychainStore.read(account: "OPENAI_API_KEY") })
     }
 
-    @Published var status: ConnectionStatus = .off
+    @Published var status: ConnectionStatus = .off { didSet { if status != oldValue { AppLog.write("status: \(status)") } } }
     @Published var label: BuddyState = .idle
     @Published var tasks: [TaskRecord] = []
     @Published var draft = ""
     @Published var listening = false
     @Published var live = false
     @Published var liveDetail: String?
+    /// Why Live is off, when it was turned off or refused for a reason.
+    @Published var liveNote: String?
     @Published var liveProvider: String { didSet { defaults.set(liveProvider, forKey: "liveProvider") } }
     /// One line about the brain: who runs it, or what went wrong, in plain words.
     @Published var brainNote: String?
@@ -339,6 +341,8 @@ final class AppState: ObservableObject {
         s.events.liveState = { [weak self, weak s] l in
             guard let self, let s, self.session === s else { return }
             self.liveDetail = l.error ?? l.provider.map { "\($0.split(separator: ":").last ?? "") · \(Int((l.fps ?? 1).rounded())) fps" }
+            AppLog.write("live: brain says on=\(l.on) \(l.provider ?? "") \(l.error ?? "")")
+            if !l.on, let e = l.error { self.liveNote = "Live stopped: \(e)" }
             if !l.on && self.live { self.endLive(notify: false) }
         }
         s.events.say = { [weak self] text in self?.demoSaid = text }
@@ -346,7 +350,7 @@ final class AppState: ObservableObject {
         s.events.task = { [weak self] t in self?.taskUpdated(t) }
         s.events.commandDone = { [weak self] c, out in self?.commandDone(c, out) }
         s.events.clock = { [weak self] c in self?.clock(c) }
-        s.events.log = { NSLog("Freefall: %@", $0) }
+        s.events.log = { NSLog("Freefall: %@", $0); AppLog.write("session: \($0)") }
         status = .connecting
         session = s
         s.start()
@@ -434,12 +438,17 @@ final class AppState: ObservableObject {
             self.audioSeq &+= 1
             self.session?.sendAudio(c, seq: self.audioSeq)
         }
+        AppLog.write("live: switch on (status \(status), mic permission \(MicStreamer.permission.rawValue))")
         do { try mic.start() } catch {
+            AppLog.write("live: microphone failed to start: \(error)")
+            liveNote = "Microphone did not start: \(error)"
             overlay.model.showError("Microphone unavailable")
             return
         }
+        liveNote = nil
         live = true
         liveDetail = "Starting"
+        AppLog.write("live: microphone started, asking the brain to start Live")
         if let session, status == .connected { session.startLive(provider: LiveProviders.forApp(liveProvider)) } else if status != .connecting { connect() }
         overlay.model.set(state: .listening)
     }
@@ -605,5 +614,24 @@ final class PermissionsModel: ObservableObject {
         default: break
         }
         if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") { NSWorkspace.shared.open(u) }
+    }
+}
+
+/// A plain text log next to brain.log: what the app did, never keys, speech or screen content.
+enum AppLog {
+    static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Freefall/app.log")
+    static let queue = DispatchQueue(label: "ai.freefall.applog")
+    static func write(_ line: String) {
+        let text = "\(ISO8601DateFormatter().string(from: Date())) \(line)\n"
+        queue.async {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let h = try? FileHandle(forWritingTo: url) {
+                defer { try? h.close() }
+                _ = try? h.seekToEnd()
+                try? h.write(contentsOf: Data(text.utf8))
+            } else {
+                try? Data(text.utf8).write(to: url)
+            }
+        }
     }
 }
