@@ -14,6 +14,15 @@ cd "$(dirname "$0")/.."
 
 CONFIG="${FREEFALL_CONFIG:-release}"
 SIGN_ID="${FREEFALL_SIGN_ID:-}"
+# A local self-signed identity keeps the app's signature the same across
+# rebuilds, so macOS keeps its permissions and Keychain access. Ad hoc
+# signatures change with every build and lose both.
+LOCAL_ID="${FREEFALL_LOCAL_SIGN_ID:-Freefall Local Signing}"
+if [ -z "$SIGN_ID" ] && security find-identity -p codesigning 2>/dev/null | grep -q "\"$LOCAL_ID\""; then
+  LOCAL=1
+else
+  LOCAL=0
+fi
 OUT="build"
 
 echo "==> swift build -c $CONFIG (FreefallApp, FixtureApp, freefall-client)"
@@ -35,6 +44,8 @@ make_app() {
   printf 'APPL????' > "$app/Contents/PkgInfo"
   if [ -n "$SIGN_ID" ]; then
     codesign --force --options runtime --timestamp --entitlements "$ents" --sign "$SIGN_ID" "$app"
+  elif [ "$LOCAL" = 1 ]; then
+    codesign --force --options runtime --entitlements "$ents" --sign "$LOCAL_ID" "$app"
   else
     codesign --force --options runtime --entitlements "$ents" --sign - "$app"
   fi
@@ -49,12 +60,16 @@ make_app "FixtureApp" FixtureApp Resources/FixtureApp-Info.plist Resources/Fixtu
 cp "$BIN/freefall-client" "$OUT/freefall-client"
 if [ -n "$SIGN_ID" ]; then
   codesign --force --options runtime --timestamp --sign "$SIGN_ID" "$OUT/freefall-client"
+elif [ "$LOCAL" = 1 ]; then
+  codesign --force --options runtime --sign "$LOCAL_ID" "$OUT/freefall-client"
 else
   codesign --force --options runtime --sign - "$OUT/freefall-client"
 fi
 
 plutil -lint "$OUT/Freefall.app/Contents/Info.plist" "$OUT/FixtureApp.app/Contents/Info.plist" >/dev/null
 echo "==> done: $OUT/Freefall.app $OUT/FixtureApp.app $OUT/freefall-client"
-if [ -z "$SIGN_ID" ]; then
+if [ "$LOCAL" = 1 ]; then
+  echo "    signed with the local identity \"$LOCAL_ID\" (stable across rebuilds)"
+elif [ -z "$SIGN_ID" ]; then
   echo "    ad-hoc signed; set FREEFALL_SIGN_ID to sign with a Developer ID (then notarize with xcrun notarytool)"
 fi
