@@ -38,8 +38,10 @@ Tools:
 - act(lines): run Freefall command lines in order, one per item:
     click @"target"    double @"target"    move @"target"    scroll @"target" 0 5
     type "text"        press enter         press cmd+a       wait 300
+    open "Name"        (open or bring forward an app or folder: open "Calculator")
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works. Never write pixel coordinates.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
+  To open or switch to an app always use open "Name". Never use cmd+space (Spotlight) or cmd+tab: keys go to the app in front, so the text you type next lands in the wrong window.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
 - say(text): show a short message on screen (for things the user must read).

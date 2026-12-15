@@ -35,7 +35,23 @@ public enum KeychainStore {
                                 kSecMatchLimit as String: kSecMatchLimitOne]
         var out: CFTypeRef?
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        let value = String(data: d, encoding: .utf8)
+        if let value { adopt(value, account: account) }
+        return value
+    }
+
+    /// An item made outside the app (the `security` tool, or an older build with
+    /// another signature) makes macOS ask for the login password on every read.
+    /// Once a read succeeds, write the item again from this app, so the app owns
+    /// it and later reads are silent. Done once per account.
+    static func adopt(_ value: String, account: String) {
+        let flag = "keychainAdopted.\(service).\(account)"
+        guard service == "ai.freefall.app", !UserDefaults.standard.bool(forKey: flag) else { return }
+        guard delete(account: account) else { return }
+        let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                   kSecAttrAccount as String: account, kSecValueData as String: Data(value.utf8),
+                                   kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlocked]
+        if SecItemAdd(item as CFDictionary, nil) == errSecSuccess { UserDefaults.standard.set(true, forKey: flag) }
     }
 
     public static func has(account: String) -> Bool {
