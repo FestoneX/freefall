@@ -84,6 +84,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         if !state.onboarded { show("onboarding") } else { state.connect() }
     }
 
+    /// Opening the app again (Finder, Spotlight, `open`) shows Settings, so
+    /// the app is reachable even when macOS hides the menu bar icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        show(state.onboarded ? "settings" : "onboarding")
+        return false
+    }
+
     func applicationWillTerminate(_ n: Notification) {
         state.session?.close()
         state.brain.stop()  // only stops a brain this app started
@@ -95,9 +102,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let item = statusItem, let b = item.button else { return }
         let word = state.label == .idle ? "" : ", \(state.label.word)"
         if state.status == .connected {
-            item.length = NSStatusItem.variableLength
-            b.imagePosition = .imageLeading
-            b.title = " " + state.menuBarTitle
+            // Icon only: the sentence made the item ~276pt wide, and on a full
+            // (or notched) menu bar macOS then hides it and its neighbours,
+            // leaving no way into the app. What goes where stays in the
+            // tooltip, the accessibility label, the popover and Settings.
+            item.length = NSStatusItem.squareLength
+            b.title = ""
+            b.imagePosition = .imageOnly
             b.toolTip = "\(state.sendingText). Hold \(Freefall.talkShortcut) to talk."
             b.setAccessibilityLabel("Freefall\(word). \(state.sendingText)")
         } else {
