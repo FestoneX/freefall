@@ -19,6 +19,7 @@ from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..decide import Question, get_decider
 from ..providers import get_provider
+from ..redact import redact
 from ..tasks import TaskStore
 from ..elements import ElementStore
 from ..types import Frame
@@ -493,6 +494,8 @@ class Session:
             self.tasks.note(result.summary or result.status, t.id)
             if result.status != "done":
                 self.stopped.add(t.id)
+                # The reason is otherwise lost: the app only shows a fixed sentence.
+                print(f"task {t.id} ended {result.status}: {redact(str(getattr(result, 'error', None) or 'no error text'))[:300]}", flush=True)
                 await self.emit(
                     "error",
                     code=result.status,
@@ -596,8 +599,10 @@ class Session:
         agent = LiveAgent(self, backend, resolver, decider)
         try:
             await agent.start()
-        except Exception:
+        except Exception as exc:
             await backend.close()
+            # brain.log is the only place this reason is kept; never the raw text.
+            print(f"live start failed ({backend.name}): {redact(f'{type(exc).__name__}: {exc}')[:300]}", flush=True)
             await self.emit("live.state", on=False, provider=backend.name, error="cannot start the live session")
             raise ValueError("live session failed to start")
         self.live = agent
