@@ -21,9 +21,25 @@ class OpenRouterProvider(OpenAICompatibleProvider):
     def payload(self, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
         p = super().payload(messages, images, max_tokens)
         # Keep latency low: no reasoning tokens unless the model requires them.
-        p["reasoning"] = {"enabled": False}
+        p["reasoning"] = {"effort": "low"} if self._needs_reasoning else {"enabled": False}
         p["usage"] = {"include": True}
         return p
+
+    _needs_reasoning = False
+
+    async def stream(self, *args, **kwargs):
+        """Some models refuse `reasoning: disabled` with HTTP 400. That refusal
+        arrives before any output, so ask again once with low effort and keep
+        that setting for the rest of the session."""
+        try:
+            async for ev in super().stream(*args, **kwargs):
+                yield ev
+        except ProviderError as exc:
+            if self._needs_reasoning or "reasoning is mandatory" not in str(exc).lower():
+                raise
+            self._needs_reasoning = True
+            async for ev in super().stream(*args, **kwargs):
+                yield ev
 
 
 async def list_models(base_url: str = "https://openrouter.ai/api/v1") -> list[dict]:
