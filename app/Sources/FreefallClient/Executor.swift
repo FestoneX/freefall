@@ -287,15 +287,21 @@ public final class Executor {
         }
 
         // Fallback: events to the process; the real pointer stays put.
+        // Keys for the app that is already in front go through the system
+        // instead: several apps (Chrome and other Chromium apps among them)
+        // ignore key events posted to their process, and system keys reach the
+        // front app anyway without moving the pointer.
+        let keysOnly = !planned.isEmpty && planned.allSatisfy { [.keyDown, .keyUp, .unicode, .sleep].contains($0.kind) }
+        let toFront = keysOnly && Apps.frontmost?.processIdentifier == pid
         let t = clock.now()
         do {
-            try postAll(planned, to: .process(pid))
+            try postAll(planned, to: toFront ? .system : .process(pid))
         } catch {
             return fail("\(error)")
         }
         var observed: [String: String] = ["pid": String(pid)]
         if let f = app.focused { observed.merge(f.summary.mapValues { $0 }, uniquingKeysWith: { a, _ in a }) }
-        return ExecOutcome(ok: true, via: planned.isEmpty ? "noop" : "pid-events", postedAt: t, observed: observed, planned: planned, cursor: cursor)
+        return ExecOutcome(ok: true, via: planned.isEmpty ? "noop" : (toFront ? "front-keys" : "pid-events"), postedAt: t, observed: observed, planned: planned, cursor: cursor)
     }
 
     /// Press a button-like element, or focus a text element.

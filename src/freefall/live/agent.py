@@ -398,6 +398,18 @@ class LiveAgent:
             lines = [l for l in lines.splitlines() if l.strip()]
         if not lines:
             return {"ok": False, "error": "no lines"}
+        # The same lines again and again mean they have no visible effect: stop the loop.
+        key = "\n".join(l.strip() for l in lines)
+        now = self.s.clock.now()
+        if key == getattr(self, "_last_act", None) and now - getattr(self, "_last_act_at", 0.0) < 60:
+            self._act_repeats = getattr(self, "_act_repeats", 1) + 1
+        else:
+            self._act_repeats = 1
+        self._last_act, self._last_act_at = key, now
+        if self._act_repeats > 2:
+            return {"ok": False, "error": "You already ran exactly this twice and the screen did not change, so it does not work here. "
+                    "Do not run it again. Try a different way once (a keyboard shortcut, open \"Name\", another target); "
+                    "if that also fails, stop and tell the user in a few words what is blocking you."}
         done: list[str] = []
         async with self.act_lock:
             for line in lines[:12]:
