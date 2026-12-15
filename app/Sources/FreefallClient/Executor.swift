@@ -418,8 +418,9 @@ public final class Executor {
     }
 
     /// `open "name"`: no input events. Dry-run resolves and reports only.
-    /// Background opens without bringing anything forward; drive brings it
-    /// forward. A session with a target app opens only that app. What the
+    /// Drive brings it forward. Background brings it forward when the whole
+    /// screen is shared, and opens quietly in a session with a target app,
+    /// which opens only that app. What the
     /// brain gets back is the kind (app or folder), never another app's name.
     func open(_ name: String) -> ExecOutcome {
         func fail(_ why: String) -> ExecOutcome { ExecOutcome(ok: false, error: why, via: "none") }
@@ -439,7 +440,23 @@ public final class Executor {
             return ExecOutcome(ok: true, via: "dry-run", postedAt: clock.now(), observed: ["open": kind])
         }
         let t = clock.now()
-        if let err = performOpen(target, mode == .drive) { return fail(err) }
+        // Sharing the whole screen, the brain and the user only see what is in
+        // front, and later input goes to the app under the pointer: an app
+        // opened behind the others would look like nothing happened and the
+        // next keys would land in the old front window. So bring it forward.
+        // A session bound to one target app keeps the quiet open.
+        let activate = mode == .drive || targetApp == nil
+        if let err = performOpen(target, activate) { return fail(err) }
+        if case .app(let path) = target, activate {
+            let url = URL(fileURLWithPath: path).standardizedFileURL
+            for _ in 0..<20 {
+                if let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.standardizedFileURL == url }) {
+                    lastPID = app.processIdentifier
+                    break
+                }
+                usleep(100_000)
+            }
+        }
         return ExecOutcome(ok: true, via: "workspace", postedAt: t, observed: ["open": kind])
     }
 

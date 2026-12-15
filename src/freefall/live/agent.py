@@ -343,6 +343,8 @@ class LiveAgent:
         self.last_tool_t = done
         self.metrics.tool_calls.append({"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": bool(result.get("ok", True))})
         self.trace.append({"t": round(t0, 3), "ms": round((done - t0) * 1000), "tool": ev.name, "args": ev.args, "result": result})
+        # What Live tried and what came back, for brain.log (typed text is cut short).
+        print(f"live tool {ev.name} {redact(str(ev.args))[:160]} -> {redact(str(result))[:240]}", flush=True)
         await self._reply(ev, result)
 
     async def _reply(self, ev: LiveEvent, result: dict) -> None:
