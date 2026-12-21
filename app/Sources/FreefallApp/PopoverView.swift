@@ -10,6 +10,8 @@ struct PopoverView: View {
     var maximumHeight: CGFloat?
     @ViewState private var activityHeight: CGFloat = 0
     @FocusState var askFocused: Bool
+    /// One edge inset for every section, from the theme.
+    private let pad = Theme.Space.popoverPadding
 
     /// AppKit reads the view's frame when attaching the controller. Give it
     /// the measured width up front so the popover can't widen off screen.
@@ -22,25 +24,26 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header.padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
+            header.padding(.horizontal, pad).padding(.top, Theme.Space.s12).padding(.bottom, Theme.Space.s8)
             if let note = state.brainNote, state.status != .connected {
-                brainProblem(note).padding(.horizontal, 14).padding(.bottom, 10)
+                brainProblem(note).padding(.horizontal, pad).padding(.bottom, Theme.Space.s8)
             }
             if state.status == .connected {
-                sending.padding(.horizontal, 14).padding(.bottom, 10)
+                sending.padding(.horizontal, pad).padding(.bottom, Theme.Space.s8)
             }
             if let offer = state.modelOffer {
-                modelOffer(offer).padding(.horizontal, 14).padding(.bottom, 10)
+                modelOffer(offer).padding(.horizontal, pad).padding(.bottom, Theme.Space.s8)
             }
-            askField.padding(.horizontal, 14)
-            talkHint.padding(.horizontal, 14).padding(.top, 6)
+            askField.padding(.horizontal, pad)
+            talkHint.padding(.horizontal, pad).padding(.top, Theme.Space.s8)
             if let note = state.talkMovedNote ?? state.shortcutNote {
-                shortcutNotice(note, dismissable: state.talkMovedNote != nil).padding(.horizontal, 14).padding(.top, 6)
+                shortcutNotice(note, dismissable: state.talkMovedNote != nil).padding(.horizontal, pad).padding(.top, Theme.Space.s6)
             }
             if let note = state.updateNote {
-                updateNotice(note).padding(.horizontal, 14).padding(.top, 6)
+                updateNotice(note).padding(.horizontal, pad).padding(.top, Theme.Space.s6)
             }
-            mode.padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 12)
+            Divider().overlay(P.hairline).padding(.top, Theme.Space.s12)
+            mode.padding(pad)
             if maximumHeight != nil {
                 // Give AppKit the natural height until we run out of screen.
                 // Only the task list and answers scroll, keeping the controls in reach.
@@ -53,7 +56,7 @@ struct PopoverView: View {
                 activity  // Unconstrained preview and --shot rendering.
             }
             Divider().overlay(P.hairline)
-            footer.padding(.horizontal, 14).padding(.vertical, 9)
+            footer.padding(.horizontal, pad).padding(.vertical, Theme.Space.s8)
         }
         .frame(width: 360)
         .frame(maxHeight: maximumHeight)
@@ -65,14 +68,14 @@ struct PopoverView: View {
         VStack(spacing: 0) {
             if let a = state.answer {
                 Divider().overlay(P.hairline)
-                answerCard(a).padding(14)
+                answerCard(a).padding(pad)
             }
             if let t = state.current {
                 Divider().overlay(P.hairline)
-                now(t).padding(14)
+                now(t).padding(pad)
             }
             Divider().overlay(P.hairline)
-            recent.padding(14)
+            recent.padding(pad)
         }
     }
 
@@ -148,11 +151,6 @@ struct PopoverView: View {
                 Text(statusText.0).font(T.caption).foregroundStyle(P.ink2)
             }
             .accessibilityElement(children: .combine)
-            Button(action: openSettings) {
-                Image(systemName: "gearshape").font(.system(size: 13)).foregroundStyle(P.ink2).frame(width: 24, height: 24)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Settings")
         }
     }
 
@@ -176,9 +174,21 @@ struct PopoverView: View {
                 .foregroundStyle(P.ink)
                 .focused($askFocused)
                 .onSubmit { state.ask(state.draft) }
+            let empty = state.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            Button { state.ask(state.draft) } label: {
+                Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(empty ? P.ink3 : .white)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(empty ? Color.clear : P.canopy))
+                    .overlay(Circle().stroke(empty ? P.hairlineStrong : Color.clear, lineWidth: 0.5))
+            }
+            .buttonStyle(.plain)
+            .disabled(empty)
+            .accessibilityLabel("Send")
+            .help("Send (Return)")
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 8)
+        .padding(.leading, Theme.Space.s6)
+        .padding(.trailing, Theme.Space.s8)
         .frame(height: 40)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.field).fill(P.surfaceSunken))
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.field).stroke(askFocused ? P.canopy.opacity(0.6) : P.hairline, lineWidth: askFocused ? 1.5 : 0.5))
@@ -228,27 +238,25 @@ struct PopoverView: View {
 
     /// Live: always-on voice + screen session (README: Live mode).
     var liveToggle: some View {
-        HStack(spacing: 8) {
-            Circle().fill(state.live ? P.canopy : P.ink3).frame(width: 6, height: 6)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Live").font(T.label).foregroundStyle(P.ink)
+        Toggle(isOn: Binding(get: { state.live }, set: { state.setLive($0) })) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Live").font(T.headline).foregroundStyle(P.ink)
                 Text(state.live ? (state.liveDetail ?? "Listening and watching") : "Talk while it watches and acts")
-                    .font(T.caption).foregroundStyle(P.ink2).lineLimit(1)
+                    .font(T.callout).foregroundStyle(state.live ? P.canopy : P.ink2).lineLimit(1)
             }
-            Spacer()
-            Toggle("", isOn: Binding(get: { state.live }, set: { state.setLive($0) }))
-                .toggleStyle(.switch).controlSize(.small).labelsHidden()
-                .accessibilityLabel("Live mode")
         }
+        .toggleStyle(CanopySwitch())
+        .accessibilityLabel("Live mode")
     }
 
     var mode: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            liveToggle.padding(.bottom, 3)
+        VStack(alignment: .leading, spacing: Theme.Space.s8) {
+            liveToggle.padding(.bottom, Theme.Space.s4)
+            SectionHeader(text: "Mode")
             ModeSegments(mode: $state.mode, driveAllowed: state.driveConsent)
             Text(BrainLaunch.provider(named: state.provider).scripted && state.mode != .guide
                  ? "The Demo model always runs as a dry run (or Guide): it plans and clicks nothing."
-                 : state.mode.note).font(T.callout).foregroundStyle(P.ink2)
+                 : state.mode.note).font(T.callout).foregroundStyle(P.ink2).fixedSize(horizontal: false, vertical: true)
                 .animation(Theme.Motion.snappy, value: state.mode)
         }
     }
@@ -351,8 +359,7 @@ struct PopoverView: View {
     }
 
     var footer: some View {
-        HStack(spacing: 14) {
-            Button("History", action: openHistory).buttonStyle(LinkButton())
+        HStack(spacing: Theme.Space.s16) {
             Button("Settings", action: openSettings).buttonStyle(LinkButton())
             Spacer()
             Button("Quit") { NSApp.terminate(nil) }.buttonStyle(LinkButton())
